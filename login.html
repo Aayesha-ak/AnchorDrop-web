@@ -34,7 +34,7 @@
     <div class="auth-container">
       <div class="auth-header">
         <div class="logo-badge">
-          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--cyan-accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="5" r="2.5"></circle>
             <line x1="12" y1="7.5" x2="12" y2="21"></line>
             <path d="M5 13a7 7 0 0 0 14 0"></path>
@@ -123,7 +123,7 @@
   <footer>
     <div class="container" style="padding:0;">
       <div class="footer-bottom">
-        © 2026 AnchorDrop. All rights reserved. Demo authentication powered by browser LocalStorage.
+        © 2026 AnchorDrop. All rights reserved. Powered by Node.js, Express, and SQLite.
       </div>
     </div>
   </footer>
@@ -149,46 +149,42 @@
       }
     }
 
-    function handleSignIn(e) {
+    async function handleSignIn(e) {
       e.preventDefault();
       const email = document.getElementById("loginEmail").value.trim();
+      const password = document.getElementById("loginPassword").value;
       const role = document.getElementById("loginRole").value;
-      const registered = Auth.getRegisteredUsers().find(u => u.email.toLowerCase() === email.toLowerCase());
 
-      const user = {
-        name: registered ? registered.name : email.split('@')[0].replace('.', ' ').replace(/\b\w/g, l => l.toUpperCase()),
-        email: email,
-        role: registered ? registered.role : role
-      };
-
-      Auth.login(user);
-
-      if (user.role === "boater") {
-        window.location.href = "boater-dashboard.html";
-      } else {
-        window.location.href = "owner-dashboard.html";
+      try {
+        const user = await Auth.loginWithCredentials(email, password, role);
+        if (user.role === "boater") {
+          window.location.href = "boater-dashboard.html";
+        } else {
+          window.location.href = "owner-dashboard.html";
+        }
+      } catch (err) {
+        alert(err.message);
       }
     }
 
-    function handleRegister(e) {
+    async function handleRegister(e) {
       e.preventDefault();
       const name = document.getElementById("regName").value.trim();
       const email = document.getElementById("regEmail").value.trim();
+      const password = document.getElementById("regPassword").value;
       const role = document.getElementById("regRole").value;
 
-      const user = {
-        name: name,
-        email: email,
-        role: role
-      };
+      try {
+        const user = await Auth.registerAccount(name, email, password, role);
+        alert(`Account created successfully for ${user.name} as ${user.role === 'boater' ? 'Boater' : 'Dock Owner'}! Redirecting...`);
 
-      Auth.register(user);
-      alert(`Account created successfully for ${name} as ${role === 'boater' ? 'Boater' : 'Dock Owner'}! Redirecting to your dashboard...`);
-
-      if (role === "boater") {
-        window.location.href = "boater-dashboard.html";
-      } else {
-        window.location.href = "owner-dashboard.html";
+        if (user.role === "boater") {
+          window.location.href = "boater-dashboard.html";
+        } else {
+          window.location.href = "owner-dashboard.html";
+        }
+      } catch (err) {
+        alert(err.message);
       }
     }
   </script>

@@ -31,15 +31,6 @@
 
   <!-- Main Container -->
   <main class="container">
-    <!-- Role Switch Banner if accessing as Boater -->
-    <div id="roleAlertBanner" style="display:none; background:#FFFBEB; border:1px solid #FCD34D; color:#92400E; padding:12px 18px; border-radius:8px; margin-bottom:20px; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-      <span><strong>Account Switch:</strong> You are currently signed in as Boater (<span id="roleBoaterName">Sarah</span>).</span>
-      <div style="display:flex; gap:8px;">
-        <button class="btn btn-primary btn-sm" onclick="Auth.loginDemoOwner()">Switch to Robert (Dock Host)</button>
-        <a href="boater-dashboard.html" class="btn btn-secondary btn-sm">Return to Boater Dashboard</a>
-      </div>
-    </div>
-
     <!-- Dashboard Header -->
     <div class="dashboard-header">
       <div>
@@ -69,7 +60,7 @@
       </div>
       <div class="stat-card">
         <span class="stat-label">Projected Revenue</span>
-        <span class="stat-value" id="statRevenueTotal" style="color:var(--navy);">$190</span>
+        <span class="stat-value" id="statRevenueTotal" style="color:var(--navy);">$610</span>
       </div>
     </div>
 
@@ -140,9 +131,9 @@
   </main>
 
   <!-- ADD / EDIT BERTH MODAL -->
-  <div class="modal-overlay" id="berthModal" role="dialog" aria-modal="true" aria-labelledby="berthModalTitle">
+  <div class="modal-overlay" id="berthModal">
     <div class="modal-content">
-      <button class="modal-close" onclick="closeBerthModal()" aria-label="Close modal">&times;</button>
+      <button class="modal-close" onclick="closeBerthModal()">&times;</button>
       <h3 id="berthModalTitle" style="margin-bottom:16px;">List New Berth</h3>
       <form id="berthForm" onsubmit="handleSaveBerth(event)">
         <input type="hidden" id="berthId">
@@ -152,7 +143,7 @@
           <input type="text" id="berthName" placeholder="e.g. Marina Slip B-12" required>
         </div>
 
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+        <div class="form-row-2">
           <div class="form-group">
             <label for="berthLocation">City / Area *</label>
             <input type="text" id="berthLocation" placeholder="e.g. Miami, Biscayne Bay" required>
@@ -163,7 +154,7 @@
           </div>
         </div>
 
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+        <div class="form-row-2">
           <div class="form-group">
             <label for="berthType">Dock Structure Type *</label>
             <select id="berthType" required>
@@ -179,24 +170,35 @@
           </div>
         </div>
 
-        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px;">
+        <div class="form-row-3">
           <div class="form-group">
             <label for="berthMaxLength">Max Boat Length (ft) *</label>
-            <input type="number" step="0.5" id="berthMaxLength" placeholder="e.g. 50" required>
+            <input type="number" min="1" id="berthMaxLength" placeholder="e.g. 50" required>
           </div>
           <div class="form-group">
             <label for="berthMaxBeam">Max Beam (ft) *</label>
-            <input type="number" step="0.5" id="berthMaxBeam" placeholder="e.g. 16" required>
+            <input type="number" min="1" id="berthMaxBeam" placeholder="e.g. 16" required>
           </div>
           <div class="form-group">
             <label for="berthMinDepth">Low-tide Depth (ft) *</label>
-            <input type="number" step="0.5" id="berthMinDepth" placeholder="e.g. 8" required>
+            <input type="number" min="1" step="0.5" id="berthMinDepth" placeholder="e.g. 8" required>
           </div>
         </div>
 
         <div class="form-group">
           <label for="berthAmenities">Available Amenities (Comma separated)</label>
           <input type="text" id="berthAmenities" placeholder="Shore Power (50A), Fresh Water, WiFi, Gated Security">
+        </div>
+
+        <input type="hidden" id="berthImage" value="images/Types-of-Boating-Docks.webp">
+
+        <div class="form-group">
+          <label for="berthPhotoInput">Berth Photo (Upload to Cloud — Max 5MB)</label>
+          <input type="file" id="berthPhotoInput" accept="image/*" onchange="handleDockPhotoUpload(event)">
+          <div id="berthPhotoStatus" style="font-size:12px; color:var(--text-muted); margin-top:6px;">
+            Using default photo unless a new image is uploaded.
+          </div>
+          <img id="berthPhotoPreview" src="images/Types-of-Boating-Docks.webp" alt="Berth preview" style="margin-top:8px; width:100%; max-height:140px; object-fit:cover; border-radius:6px; border:1px solid var(--border-color);">
         </div>
 
         <div class="form-group">
@@ -206,7 +208,7 @@
 
         <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:20px;">
           <button type="button" class="btn btn-secondary" onclick="closeBerthModal()">Cancel</button>
-          <button type="submit" class="btn btn-primary">Save Berth Listing</button>
+          <button type="submit" class="btn btn-primary" id="saveBerthBtn">Save Berth Listing</button>
         </div>
       </form>
     </div>
@@ -223,32 +225,28 @@
 
   <script src="js/app.js"></script>
   <script>
-    document.addEventListener("DOMContentLoaded", () => {
-      // Ensure dock owner session
+    document.addEventListener("DOMContentLoaded", async () => {
+      // Ensure dock owner session from SQLite backend
       let user = Auth.getUser();
       if (!user) {
-        user = { name: "Marina Bay Harbor", email: "robert@marina.com", role: "owner" };
-        Auth.login(user);
-      } else if (user.role === "boater") {
-        const banner = document.getElementById("roleAlertBanner");
-        if (banner) {
-          banner.style.display = "flex";
-          document.getElementById("roleBoaterName").innerText = user.name;
+        try {
+          user = await Auth.loginDemoOwner(false);
+          renderNavbar();
+        } catch (err) {
+          document.getElementById("berthsTableBody").innerHTML = `<tr><td colspan="7" style="text-align:center; padding:24px; color:var(--danger);">Could not load dashboard: ${escapeHtml(err.message)}</td></tr>`;
+          document.getElementById("requestsContainer").innerHTML = `<p style="color:var(--danger);">Could not load dashboard: ${escapeHtml(err.message)}</p>`;
+          document.getElementById("arrivalsContainer").innerHTML = `<p style="color:var(--danger);">Could not load dashboard: ${escapeHtml(err.message)}</p>`;
+          return;
         }
+      } else if (user.role !== "owner") {
+        window.location.href = "boater-dashboard.html";
+        return;
       }
       document.getElementById("ownerGreeting").innerText = `Host Command Center — ${user.name}`;
 
-      // Close modal on click outside content
-      const berthModal = document.getElementById("berthModal");
-      if (berthModal) {
-        berthModal.addEventListener("click", (e) => {
-          if (e.target === berthModal) closeBerthModal();
-        });
-      }
-
-      renderBerths();
-      renderRequests();
-      renderArrivals();
+      await renderBerths();
+      await renderRequests();
+      await renderArrivals();
     });
 
     function switchOwnerTab(tab) {
@@ -264,9 +262,20 @@
     // -------------------------------------------------------------------------
     // Berths Management (CRUD)
     // -------------------------------------------------------------------------
-    function renderBerths() {
-      const docks = AnchorDropDB.getDocks();
+    async function renderBerths() {
+      const user = Auth.getUser();
       const tbody = document.getElementById("berthsTableBody");
+      let docks = [];
+      try {
+        docks = await AnchorDropDB.getDocks(user ? user.id : null);
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:24px; color:var(--danger);">Error loading berths: ${escapeHtml(err.message)}</td></tr>`;
+        return;
+      }
+
+      if (document.getElementById("statBerthsCount")) {
+        document.getElementById("statBerthsCount").innerText = docks.length;
+      }
 
       if (docks.length === 0) {
         tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:24px; color:var(--text-muted);">No berths listed yet. Click "+ List New Berth" to create one.</td></tr>`;
@@ -275,9 +284,17 @@
 
       tbody.innerHTML = docks.map(d => `
         <tr>
-          <td><strong>${d.name}</strong></td>
-          <td>${d.location}<br><span style="font-size:12px; color:var(--text-muted);">${d.waterway}</span></td>
-          <td>${d.dockType}</td>
+          <td>
+            <div style="display:flex; align-items:center; gap:10px;">
+              <img src="${escapeHtml(d.image)}" alt="${escapeHtml(d.name)}" style="width:52px; height:38px; object-fit:cover; border-radius:4px; border:1px solid var(--border-color); flex-shrink:0;">
+              <div>
+                <strong>${escapeHtml(d.name)}</strong><br>
+                <a href="${escapeHtml(d.image)}" target="_blank" rel="noopener noreferrer" download style="font-size:12px; color:var(--primary); text-decoration:underline;">View / Download Photo</a>
+              </div>
+            </div>
+          </td>
+          <td>${escapeHtml(d.location)}<br><span style="font-size:12px; color:var(--text-muted);">${escapeHtml(d.waterway)}</span></td>
+          <td>${escapeHtml(d.dockType)}</td>
           <td>${d.maxLength} ft L × ${d.maxBeam} ft B</td>
           <td>${d.minDepth} ft</td>
           <td><strong>$${d.dailyPrice}</strong> / day</td>
@@ -292,6 +309,9 @@
     function openAddBerthModal() {
       document.getElementById("berthForm").reset();
       document.getElementById("berthId").value = "";
+      document.getElementById("berthImage").value = "images/Types-of-Boating-Docks.webp";
+      document.getElementById("berthPhotoPreview").src = "images/Types-of-Boating-Docks.webp";
+      document.getElementById("berthPhotoStatus").innerHTML = "Using default photo unless a new image is uploaded.";
       document.getElementById("berthModalTitle").innerText = "List New Berth";
       document.getElementById("berthModal").classList.add("open");
     }
@@ -300,34 +320,109 @@
       document.getElementById("berthModal").classList.remove("open");
     }
 
-    function editBerth(id) {
-      const dock = AnchorDropDB.getDockById(id);
-      if (!dock) return;
+    async function editBerth(id) {
+      try {
+        const dock = await AnchorDropDB.getDockById(id);
+        if (!dock) return;
 
-      document.getElementById("berthId").value = dock.id;
-      document.getElementById("berthName").value = dock.name;
-      document.getElementById("berthLocation").value = dock.location;
-      document.getElementById("berthWaterway").value = dock.waterway;
-      document.getElementById("berthType").value = dock.dockType;
-      document.getElementById("berthDailyPrice").value = dock.dailyPrice;
-      document.getElementById("berthMaxLength").value = dock.maxLength;
-      document.getElementById("berthMaxBeam").value = dock.maxBeam;
-      document.getElementById("berthMinDepth").value = dock.minDepth;
-      document.getElementById("berthAmenities").value = dock.amenities.join(', ');
-      document.getElementById("berthInstructions").value = dock.instructions;
+        document.getElementById("berthForm").reset();
+        document.getElementById("berthId").value = dock.id;
+        document.getElementById("berthName").value = dock.name;
+        document.getElementById("berthLocation").value = dock.location;
+        document.getElementById("berthWaterway").value = dock.waterway;
+        document.getElementById("berthType").value = dock.dockType;
+        document.getElementById("berthDailyPrice").value = dock.dailyPrice;
+        document.getElementById("berthMaxLength").value = dock.maxLength;
+        document.getElementById("berthMaxBeam").value = dock.maxBeam;
+        document.getElementById("berthMinDepth").value = dock.minDepth;
+        document.getElementById("berthAmenities").value = dock.amenities.join(', ');
+        document.getElementById("berthInstructions").value = dock.instructions;
 
-      document.getElementById("berthModalTitle").innerText = "Edit Berth Listing";
-      document.getElementById("berthModal").classList.add("open");
-    }
+        const currentImage = dock.image || "images/Types-of-Boating-Docks.webp";
+        document.getElementById("berthImage").value = currentImage;
+        document.getElementById("berthPhotoPreview").src = currentImage;
+        document.getElementById("berthPhotoStatus").innerHTML = "Current photo loaded. Choose a new image file to replace it.";
 
-    function deleteBerth(id) {
-      if (confirm("Are you sure you want to remove this berth listing?")) {
-        AnchorDropDB.deleteDock(id);
-        renderBerths();
+        document.getElementById("berthModalTitle").innerText = "Edit Berth Listing";
+        document.getElementById("berthModal").classList.add("open");
+      } catch (err) {
+        alert("Could not load berth details: " + err.message);
       }
     }
 
-    function handleSaveBerth(e) {
+    async function handleDockPhotoUpload(event) {
+      const fileInput = event.target;
+      const file = fileInput.files[0];
+      if (!file) return;
+
+      const statusBox = document.getElementById("berthPhotoStatus");
+      const previewImg = document.getElementById("berthPhotoPreview");
+      const hiddenImageInput = document.getElementById("berthImage");
+      const saveBtn = document.getElementById("saveBerthBtn");
+
+      if (!file.type.startsWith("image/")) {
+        statusBox.innerHTML = `<span style="color:var(--danger);">Please select a valid image file (JPG, PNG, WEBP, etc.).</span>`;
+        fileInput.value = "";
+        return;
+      }
+
+      const maxSizeBytes = 5 * 1024 * 1024;
+      if (file.size > maxSizeBytes) {
+        statusBox.innerHTML = `<span style="color:var(--danger);">Image is too large. Please choose an image up to 5 MB.</span>`;
+        fileInput.value = "";
+        return;
+      }
+
+      const CLOUDINARY_CLOUD_NAME = "jetbh9kn";
+      const CLOUDINARY_UPLOAD_PRESET = "anchordrop_docks";
+      const uploadUrl = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`;
+
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
+
+      saveBtn.disabled = true;
+      saveBtn.innerText = "Uploading Photo...";
+      statusBox.innerHTML = `<span style="color:var(--primary);">Uploading image to Cloudinary...</span>`;
+
+      try {
+        const response = await fetch(uploadUrl, {
+          method: "POST",
+          body: formData
+        });
+
+        const data = await response.json();
+        if (!response.ok || !data.secure_url) {
+          const msg = (data.error && data.error.message) ? data.error.message : "Cloud upload failed.";
+          throw new Error(msg);
+        }
+
+        hiddenImageInput.value = data.secure_url;
+        previewImg.src = data.secure_url;
+        statusBox.innerHTML = `<span style="color:var(--success); font-weight:600;">Uploaded to cloud! Click Save Berth Listing to save.</span>`;
+      } catch (err) {
+        statusBox.innerHTML = `<span style="color:var(--danger);">Upload error: ${escapeHtml(err.message)}</span>`;
+        fileInput.value = "";
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.innerText = "Save Berth Listing";
+      }
+    }
+
+    async function deleteBerth(id) {
+      if (confirm("Are you sure you want to remove this berth listing?")) {
+        try {
+          await AnchorDropDB.deleteDock(id);
+          await renderBerths();
+          await renderRequests();
+          await renderArrivals();
+        } catch (err) {
+          alert("Error deleting berth: " + err.message);
+        }
+      }
+    }
+
+    async function handleSaveBerth(e) {
       e.preventDefault();
       const id = document.getElementById("berthId").value;
       const user = Auth.getUser();
@@ -336,7 +431,8 @@
       const amenitiesArr = amenitiesStr ? amenitiesStr.split(',').map(s => s.trim()).filter(Boolean) : ["Fresh Water", "Shore Power"];
 
       const dock = {
-        id: id || undefined,
+        id: id ? Number(id) : undefined,
+        ownerId: user ? user.id : null,
         name: document.getElementById("berthName").value.trim(),
         location: document.getElementById("berthLocation").value.trim(),
         waterway: document.getElementById("berthWaterway").value.trim(),
@@ -347,29 +443,42 @@
         minDepth: parseFloat(document.getElementById("berthMinDepth").value),
         amenities: amenitiesArr,
         instructions: document.getElementById("berthInstructions").value.trim() || "Contact Harbor Master on arrival on VHF Ch 16.",
-        image: "images/Types-of-Boating-Docks.webp",
-        hostName: user ? user.name : "Marina Bay Harbor",
-        hostEmail: user ? user.email : "robert@marina.com"
+        image: document.getElementById("berthImage").value || "images/Types-of-Boating-Docks.webp"
       };
 
-      AnchorDropDB.saveDock(dock);
-      closeBerthModal();
-      renderBerths();
+      try {
+        await AnchorDropDB.saveDock(dock);
+        closeBerthModal();
+        await renderBerths();
+        await renderRequests();
+        await renderArrivals();
+      } catch (err) {
+        alert("Error saving berth: " + err.message);
+      }
     }
 
     // -------------------------------------------------------------------------
     // Booking Requests
     // -------------------------------------------------------------------------
-    function renderRequests() {
-      const bookings = AnchorDropDB.getBookings();
+    async function renderRequests() {
+      const user = Auth.getUser();
       const container = document.getElementById("requestsContainer");
+      let bookings = [];
+      let docks = [];
+      try {
+        bookings = await AnchorDropDB.getBookings(user ? { ownerId: user.id } : {});
+        docks = await AnchorDropDB.getDocks(user ? user.id : null);
+      } catch (err) {
+        container.innerHTML = `<p style="color:var(--danger); padding:16px;">Error loading booking requests: ${escapeHtml(err.message)}</p>`;
+        return;
+      }
       const pendingCount = bookings.filter(b => b.status === "Pending").length;
       const acceptedCount = bookings.filter(b => b.status === "Accepted").length;
       const totalRev = bookings.filter(b => b.status === "Accepted").reduce((sum, b) => sum + (b.totalPrice || 0), 0);
 
       document.getElementById("pendingBadge").innerText = pendingCount;
       if (document.getElementById("statBerthsCount")) {
-        document.getElementById("statBerthsCount").innerText = AnchorDropDB.getDocks().length;
+        document.getElementById("statBerthsCount").innerText = docks.length;
         document.getElementById("statPendingCount").innerText = pendingCount;
         document.getElementById("statAcceptedCount").innerText = acceptedCount;
         document.getElementById("statRevenueTotal").innerText = "$" + totalRev;
@@ -389,19 +498,19 @@
           <div style="background:#fff; border:1px solid var(--border-color); border-radius:var(--radius); padding:20px; margin-bottom:16px; box-shadow:var(--shadow);">
             <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
               <div>
-                <h4 style="font-size:18px; color:var(--navy);">${b.berthName}</h4>
+                <h4 style="font-size:18px; color:var(--navy);">${escapeHtml(b.berthName)}</h4>
                 <div style="font-size:13px; color:var(--text-muted);">
-                  Requested by <strong>${b.boaterName}</strong> (${b.boaterEmail}) • Vessel: <strong>${b.vesselName}</strong>
+                  Requested by <strong>${escapeHtml(b.boaterName)}</strong> (${escapeHtml(b.boaterEmail)}) • Vessel: <strong>${escapeHtml(b.vesselName)}</strong>
                 </div>
               </div>
-              <span class="badge ${badgeClass}">${b.status.toUpperCase()}</span>
+              <span class="badge ${badgeClass}">${escapeHtml(b.status.toUpperCase())}</span>
             </div>
 
             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:12px; background:var(--cream); padding:12px; border-radius:6px; font-size:13px; margin-bottom:14px;">
-              <div>Vessel Dimensions: <strong>${b.vesselDims}</strong></div>
-              <div>Stay Dates: <strong>${b.startDate} to ${b.endDate}</strong></div>
+              <div>Vessel Dimensions: <strong>${escapeHtml(b.vesselDims)}</strong></div>
+              <div>Stay Dates: <strong>${escapeHtml(b.startDate)} to ${escapeHtml(b.endDate)}</strong></div>
               <div>Revenue: <strong>$${b.totalPrice}</strong></div>
-              <div>Notes: <em>${b.specialRequests}</em></div>
+              <div>Notes: <em>${escapeHtml(b.specialRequests)}</em></div>
             </div>
 
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
@@ -422,20 +531,28 @@
       }).join('');
     }
 
-    function processStatus(id, newStatus) {
-      const ok = AnchorDropDB.updateBookingStatus(id, newStatus);
+    async function processStatus(id, newStatus) {
+      const ok = await AnchorDropDB.updateBookingStatus(id, newStatus);
       if (ok) {
-        renderRequests();
-        renderArrivals();
+        await renderRequests();
+        await renderArrivals();
       }
     }
 
     // -------------------------------------------------------------------------
     // Arrivals & Live Delays
     // -------------------------------------------------------------------------
-    function renderArrivals() {
-      const bookings = AnchorDropDB.getBookings().filter(b => b.status === "Accepted");
+    async function renderArrivals() {
+      const user = Auth.getUser();
       const container = document.getElementById("arrivalsContainer");
+      let allBookings = [];
+      try {
+        allBookings = await AnchorDropDB.getBookings(user ? { ownerId: user.id } : {});
+      } catch (err) {
+        container.innerHTML = `<p style="color:var(--danger); padding:16px;">Error loading arrivals: ${escapeHtml(err.message)}</p>`;
+        return;
+      }
+      const bookings = allBookings.filter(b => b.status === "Accepted");
 
       if (bookings.length === 0) {
         container.innerHTML = `
@@ -450,34 +567,27 @@
         <div style="background:#fff; border:1px solid var(--border-color); border-radius:var(--radius); padding:20px; margin-bottom:16px; box-shadow:var(--shadow);">
           <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
             <div>
-              <h4 style="font-size:18px; color:var(--navy);">${b.berthName}</h4>
+              <h4 style="font-size:18px; color:var(--navy);">${escapeHtml(b.berthName)}</h4>
               <p style="font-size:13px; color:var(--text-muted);">
-                Captain: <strong>${b.boaterName}</strong> • Vessel: <strong>${b.vesselName}</strong> (${b.vesselDims})
+                Captain: <strong>${escapeHtml(b.boaterName)}</strong> • Vessel: <strong>${escapeHtml(b.vesselName)}</strong> (${escapeHtml(b.vesselDims)})
               </p>
             </div>
             <span class="badge badge-accepted">CONFIRMED ARRIVAL</span>
           </div>
 
           <div style="font-size:13px; background:#F8FAFC; border:1px solid #E2E8F0; padding:10px 14px; border-radius:6px; margin-bottom:12px;">
-            Scheduled Window: <strong>${b.startDate} to ${b.endDate}</strong> | Access Dispatch: <em>${b.arrivalInstructions}</em>
+            Scheduled Window: <strong>${escapeHtml(b.startDate)} to ${escapeHtml(b.endDate)}</strong> | Access Dispatch: <em>${escapeHtml(b.arrivalInstructions)}</em>
           </div>
 
           <!-- DELAY ALERT BADGE -->
           ${b.delayReport ? `
-            <div style="background:#FEF3C7; border:2px solid #F59E0B; border-radius:6px; padding:12px 16px; color:#78350F;">
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; flex-wrap:wrap; gap:8px;">
+            <div style="background:#FEF3C7; border:2px solid #F59E0B; border-radius:6px; padding:12px 16px; color:#78350F; animation: pulse 2s infinite;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
                 <strong style="font-size:14px; color:#B45309;">VESSEL DELAY REPORTED</strong>
-                <div style="display:flex; align-items:center; gap:8px;">
-                  <span class="badge badge-delay">NEW ETA: ${b.delayReport.newEta}</span>
-                  ${b.delayReport.acknowledged ? `
-                    <span class="badge badge-accepted" style="font-size:11px;">✓ Seen & Acknowledged</span>
-                  ` : `
-                    <button class="btn btn-primary btn-sm" style="font-size:12px; padding:4px 10px;" onclick="acknowledgeDelayReport('${b.id}')">Acknowledge</button>
-                  `}
-                </div>
+                <span class="badge badge-delay">NEW ETA: ${escapeHtml(b.delayReport.newEta)}</span>
               </div>
               <p style="font-size:13px; margin:0;">
-                Captain Note: "${b.delayReport.note}" (Transmitted at ${b.delayReport.reportedAt})
+                Captain Note: "${escapeHtml(b.delayReport.note)}" (Transmitted at ${escapeHtml(b.delayReport.reportedAt)})
               </p>
             </div>
           ` : `
@@ -487,11 +597,6 @@
           `}
         </div>
       `).join('');
-    }
-
-    function acknowledgeDelayReport(bookingId) {
-      AnchorDropDB.acknowledgeDelay(bookingId);
-      renderArrivals();
     }
   </script>
 </body>

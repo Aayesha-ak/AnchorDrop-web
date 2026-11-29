@@ -31,10 +31,10 @@
 
   <!-- Hero Section with Smooth Wipe Slider -->
   <header class="hero" id="heroSection">
-    <!-- Slider Background Layers -->
+    <!-- Slider Background Layers (Using only the two user-provided images) -->
     <div class="hero-slider">
-      <div class="hero-slide slide-0" style="background-image: linear-gradient(rgba(11, 31, 51, 0.65), rgba(6, 16, 27, 0.82)), url('images/hero-marina.jpeg');"></div>
-      <div class="hero-slide slide-1" style="background-image: linear-gradient(rgba(11, 31, 51, 0.65), rgba(6, 16, 27, 0.82)), url('images/dock-sunset.jpg');"></div>
+      <div class="hero-slide slide-0" style="background-image: linear-gradient(rgba(10, 17, 32, 0.62), rgba(10, 17, 32, 0.78)), url('images/istockphoto-937731582-612x612.jpg');"></div>
+      <div class="hero-slide slide-1" style="background-image: linear-gradient(rgba(10, 17, 32, 0.62), rgba(10, 17, 32, 0.78)), url('images/Types-of-Boating-Docks.webp');"></div>
     </div>
 
     <!-- Hero Content -->
@@ -61,8 +61,8 @@
 
     <!-- Slider Dots -->
     <div class="hero-dots">
-      <span class="hero-dot active" role="button" tabindex="0" aria-label="Slide 1" onclick="gotoHeroSlide(0)" onkeydown="if(event.key==='Enter')gotoHeroSlide(0)"></span>
-      <span class="hero-dot" role="button" tabindex="0" aria-label="Slide 2" onclick="gotoHeroSlide(1)" onkeydown="if(event.key==='Enter')gotoHeroSlide(1)"></span>
+      <span class="hero-dot active" onclick="gotoHeroSlide(0)"></span>
+      <span class="hero-dot" onclick="gotoHeroSlide(1)"></span>
     </div>
   </header>
 
@@ -178,9 +178,6 @@
           <p>
             AnchorDrop is a specialized web marketplace connecting boat owners with private dock providers and marina operators. Our goal is to make every docking experience safer, simpler and transparent.
           </p>
-          <p style="font-size:12px; color:#9CA3AF;">
-            MCA College Demonstration Project — HTML5, CSS3, & Vanilla JavaScript.
-          </p>
         </div>
         <div class="footer-section">
           <h3>Contact Us</h3>
@@ -195,9 +192,9 @@
           <h3>Policies & Terms</h3>
           <ul>
             <li><a href="how-it-works.html">How It Works Guide</a></li>
-            <li><a href="javascript:void(0)" onclick="showPolicyModal('Terms & Conditions', 'Users agree to provide accurate vessel dimensions, uphold local waterway navigation rules, and maintain dock mooring safety standards.')">Terms & Conditions</a></li>
-            <li><a href="javascript:void(0)" onclick="showPolicyModal('Privacy Policy', 'All boater vessel registrations, gate PIN codes, and communication logs are kept private and shared only between reserved parties.')">Privacy Policy</a></li>
-            <li><a href="javascript:void(0)" onclick="showPolicyModal('Safety Disclaimer', 'AnchorDrop provides preliminary dimensional clearance checks. Skippers remain fully responsible for low-tide soundings, sea conditions, and navigation.')">Safety Disclaimer</a></li>
+            <li><a href="javascript:alert('Terms: Users agree to provide truthful vessel dimensions and maintain dock safety standards.')">Terms & Conditions</a></li>
+            <li><a href="javascript:alert('Privacy: All boater registration and contact information is kept strictly confidential.')">Privacy Policy</a></li>
+            <li><a href="javascript:alert('Compatibility Disclaimer: AnchorDrop provides dimensional checks, not navigational safety guarantees.')">Safety Disclaimer</a></li>
           </ul>
         </div>
       </div>
@@ -273,7 +270,7 @@
     }
 
     // Render first 3 featured docks & initialize slider
-    document.addEventListener("DOMContentLoaded", () => {
+    document.addEventListener("DOMContentLoaded", async () => {
       // Start auto-play for hero slider
       restartHeroTimer();
 
@@ -283,37 +280,42 @@
         hero.addEventListener("mouseleave", restartHeroTimer);
       }
 
-      const docks = AnchorDropDB.getDocks().slice(0, 3);
       const grid = document.getElementById("featuredDocksGrid");
       if (grid) {
-        grid.innerHTML = docks.map(dock => `
-          <div class="card">
-            <div class="card-image-wrap">
-              <img src="${dock.image}" alt="${dock.name}">
-              <span class="card-badge">${dock.dockType}</span>
+        try {
+          const allDocks = await AnchorDropDB.getDocks();
+          const docks = allDocks.slice(0, 3);
+          grid.innerHTML = docks.map(dock => `
+            <div class="card">
+              <div class="card-image-wrap">
+                <img src="${escapeHtml(dock.image)}" alt="${escapeHtml(dock.name)}">
+                <span class="card-badge">${escapeHtml(dock.dockType)}</span>
+              </div>
+              <div class="card-body">
+                <h3 class="card-title">${escapeHtml(dock.name)}</h3>
+                <p class="card-location">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+                  ${escapeHtml(dock.location)}
+                </p>
+                <div class="card-specs">
+                  <span>Length: <strong>${dock.maxLength} ft</strong></span>
+                  <span>Beam: <strong>${dock.maxBeam} ft</strong></span>
+                  <span>Depth: <strong>${dock.minDepth} ft</strong></span>
+                  <span>Channel: <strong>${escapeHtml(dock.waterway.split(' ')[0])}</strong></span>
+                </div>
+                <div class="card-amenities">
+                  ${dock.amenities.slice(0, 3).map(a => `<span class="amenity-tag">${escapeHtml(a)}</span>`).join('')}
+                </div>
+                <div class="card-footer">
+                  <div class="card-price">$${dock.dailyPrice} <span>/ day</span></div>
+                  <a href="explore.html" class="btn btn-primary btn-sm">Check Fit & Book</a>
+                </div>
+              </div>
             </div>
-            <div class="card-body">
-              <h3 class="card-title">${dock.name}</h3>
-              <p class="card-location">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
-                ${dock.location}
-              </p>
-              <div class="card-specs">
-                <span>Length: <strong>${dock.maxLength} ft</strong></span>
-                <span>Beam: <strong>${dock.maxBeam} ft</strong></span>
-                <span>Depth: <strong>${dock.minDepth} ft</strong></span>
-                <span>Channel: <strong>${dock.waterway}</strong></span>
-              </div>
-              <div class="card-amenities">
-                ${dock.amenities.slice(0, 3).map(a => `<span class="amenity-tag">${a}</span>`).join('')}
-              </div>
-              <div class="card-footer">
-                <div class="card-price">$${dock.dailyPrice} <span>/ day</span></div>
-                <a href="explore.html?dock=${dock.id}" class="btn btn-primary btn-sm">Check Fit & Book</a>
-              </div>
-            </div>
-          </div>
-        `).join('');
+          `).join('');
+        } catch (err) {
+          grid.innerHTML = `<p style="color:var(--danger);">Could not load featured docks from server. Make sure Node.js server is running.</p>`;
+        }
       }
     });
   </script>

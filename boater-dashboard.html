@@ -31,15 +31,6 @@
 
   <!-- Main Container -->
   <main class="container">
-    <!-- Role Switch Banner if accessing as Dock Owner -->
-    <div id="roleAlertBanner" style="display:none; background:#FFFBEB; border:1px solid #FCD34D; color:#92400E; padding:12px 18px; border-radius:8px; margin-bottom:20px; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-      <span><strong>Account Switch:</strong> You are currently signed in as Dock Host (<span id="roleOwnerName">Robert</span>).</span>
-      <div style="display:flex; gap:8px;">
-        <button class="btn btn-primary btn-sm" onclick="Auth.loginDemoBoater()">Switch to Captain Sarah</button>
-        <a href="owner-dashboard.html" class="btn btn-secondary btn-sm">Return to Owner Dashboard</a>
-      </div>
-    </div>
-
     <!-- Dashboard Header -->
     <div class="dashboard-header">
       <div>
@@ -81,12 +72,17 @@
 
     <!-- PANEL 1: MY VESSELS -->
     <section id="panelVessels" class="dashboard-panel active">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
         <div>
           <h3>Registered Fleet</h3>
           <p style="font-size:13px; color:var(--text-muted);">Accurate vessel dimensions are automatically verified against berth limits when booking.</p>
         </div>
-        <button class="btn btn-primary btn-sm" onclick="openAddVesselModal()">+ Add New Vessel</button>
+        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+          <input type="file" id="importVesselsFile" accept=".json,application/json" style="display:none;" onchange="handleImportVesselsFile(event)">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnImportVessels" onclick="document.getElementById('importVesselsFile').click()">Import Vessels</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnExportVessels" onclick="exportVesselsToJson()">Export Vessels</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="openAddVesselModal()">+ Add New Vessel</button>
+        </div>
       </div>
 
       <div class="table-wrap">
@@ -125,9 +121,9 @@
   </main>
 
   <!-- ADD / EDIT VESSEL MODAL -->
-  <div class="modal-overlay" id="vesselModal" role="dialog" aria-modal="true" aria-labelledby="vesselModalTitle">
+  <div class="modal-overlay" id="vesselModal">
     <div class="modal-content">
-      <button class="modal-close" onclick="closeVesselModal()" aria-label="Close modal">&times;</button>
+      <button class="modal-close" onclick="closeVesselModal()">&times;</button>
       <h3 id="vesselModalTitle" style="margin-bottom:16px;">Add New Vessel</h3>
       <form id="vesselForm" onsubmit="handleSaveVessel(event)">
         <input type="hidden" id="vesselId">
@@ -148,18 +144,18 @@
           </select>
         </div>
 
-        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px;">
+        <div class="form-row-3">
           <div class="form-group">
             <label for="vesselLength">Length (ft) *</label>
-            <input type="number" step="0.5" id="vesselLength" placeholder="e.g. 42" required>
+            <input type="number" step="0.5" min="1" id="vesselLength" placeholder="e.g. 42" required>
           </div>
           <div class="form-group">
             <label for="vesselBeam">Beam (ft) *</label>
-            <input type="number" step="0.5" id="vesselBeam" placeholder="e.g. 14" required>
+            <input type="number" step="0.5" min="1" id="vesselBeam" placeholder="e.g. 14" required>
           </div>
           <div class="form-group">
             <label for="vesselDraft">Draft (ft) *</label>
-            <input type="number" step="0.1" id="vesselDraft" placeholder="e.g. 4.5" required>
+            <input type="number" step="0.1" min="0.5" id="vesselDraft" placeholder="e.g. 4.5" required>
           </div>
         </div>
 
@@ -177,10 +173,10 @@
   </div>
 
   <!-- REPORT DELAY MODAL -->
-  <div class="modal-overlay" id="delayModal" role="dialog" aria-modal="true" aria-labelledby="delayModalTitle">
+  <div class="modal-overlay" id="delayModal">
     <div class="modal-content">
-      <button class="modal-close" onclick="closeDelayModal()" aria-label="Close modal">&times;</button>
-      <h3 id="delayModalTitle" style="margin-bottom:12px;">Report Arrival Delay</h3>
+      <button class="modal-close" onclick="closeDelayModal()">&times;</button>
+      <h3 style="margin-bottom:12px;">Report Arrival Delay</h3>
       <p style="color:var(--text-muted); font-size:14px; margin-bottom:18px;">
         Inform the dock host and harbormaster of tide delays, weather reroutes, or mechanical pauses.
       </p>
@@ -217,33 +213,29 @@
 
   <script src="js/app.js"></script>
   <script>
-    document.addEventListener("DOMContentLoaded", () => {
-      // Ensure boater session
+    let cachedVessels = [];
+    let cachedBookings = [];
+
+    document.addEventListener("DOMContentLoaded", async () => {
+      // Ensure boater session from SQLite backend
       let user = Auth.getUser();
       if (!user) {
-        user = { name: "Captain Sarah", email: "sarah@boater.com", role: "boater" };
-        Auth.login(user);
-      } else if (user.role === "owner") {
-        const banner = document.getElementById("roleAlertBanner");
-        if (banner) {
-          banner.style.display = "flex";
-          document.getElementById("roleOwnerName").innerText = user.name;
+        try {
+          user = await Auth.loginDemoBoater(false);
+          renderNavbar();
+        } catch (err) {
+          document.getElementById("vesselsTableBody").innerHTML = `<tr><td colspan="7" style="text-align:center; padding:24px; color:var(--danger);">Could not load dashboard: ${escapeHtml(err.message)}</td></tr>`;
+          document.getElementById("bookingsContainer").innerHTML = `<p style="color:var(--danger);">Could not load dashboard: ${escapeHtml(err.message)}</p>`;
+          return;
         }
+      } else if (user.role !== "boater") {
+        window.location.href = "owner-dashboard.html";
+        return;
       }
       document.getElementById("welcomeGreeting").innerText = `Welcome aboard, ${user.name}`;
 
-      // Close modals on outside click
-      ["vesselModal", "delayModal"].forEach(id => {
-        const m = document.getElementById(id);
-        if (m) {
-          m.addEventListener("click", (e) => {
-            if (e.target === m) m.classList.remove("open");
-          });
-        }
-      });
-
-      renderVessels();
-      renderBookings();
+      await renderVessels();
+      await renderBookings();
     });
 
     function switchDashboardTab(tab) {
@@ -256,9 +248,17 @@
     // -------------------------------------------------------------------------
     // Vessels CRUD
     // -------------------------------------------------------------------------
-    function renderVessels() {
-      const vessels = AnchorDropDB.getVessels();
+    async function renderVessels() {
+      const user = Auth.getUser();
       const tbody = document.getElementById("vesselsTableBody");
+      let vessels = [];
+      try {
+        vessels = await AnchorDropDB.getVessels(user ? user.id : null);
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:24px; color:var(--danger);">Error loading vessels: ${escapeHtml(err.message)}</td></tr>`;
+        return;
+      }
+      cachedVessels = vessels;
       if (document.getElementById("statVesselsCount")) {
         document.getElementById("statVesselsCount").innerText = vessels.length;
       }
@@ -270,12 +270,12 @@
 
       tbody.innerHTML = vessels.map(v => `
         <tr>
-          <td><strong>${v.name}</strong></td>
-          <td>${v.type}</td>
+          <td><strong>${escapeHtml(v.name)}</strong></td>
+          <td>${escapeHtml(v.type)}</td>
           <td>${v.length} ft</td>
           <td>${v.beam} ft</td>
           <td>${v.draft} ft</td>
-          <td><code>${v.registration}</code></td>
+          <td><code>${escapeHtml(v.registration)}</code></td>
           <td>
             <button class="btn btn-secondary btn-sm" onclick="editVessel('${v.id}')">Edit</button>
             <button class="btn btn-danger btn-sm" onclick="deleteVessel('${v.id}')">Delete</button>
@@ -296,8 +296,7 @@
     }
 
     function editVessel(id) {
-      const vessels = AnchorDropDB.getVessels();
-      const v = vessels.find(item => item.id === id);
+      const v = cachedVessels.find(item => String(item.id) === String(id));
       if (!v) return;
 
       document.getElementById("vesselId").value = v.id;
@@ -312,40 +311,203 @@
       document.getElementById("vesselModal").classList.add("open");
     }
 
-    function deleteVessel(id) {
+    async function deleteVessel(id) {
       if (confirm("Are you sure you want to remove this vessel from your fleet?")) {
-        AnchorDropDB.deleteVessel(id);
-        renderVessels();
+        try {
+          await AnchorDropDB.deleteVessel(id);
+          await renderVessels();
+          await renderBookings();
+        } catch (err) {
+          alert("Error deleting vessel: " + err.message);
+        }
       }
     }
 
-    function handleSaveVessel(e) {
+    async function handleSaveVessel(e) {
       e.preventDefault();
       const id = document.getElementById("vesselId").value;
       const user = Auth.getUser();
 
       const vessel = {
-        id: id || undefined,
+        id: id ? Number(id) : undefined,
+        ownerId: user ? user.id : null,
         name: document.getElementById("vesselName").value.trim(),
         type: document.getElementById("vesselType").value,
         length: parseFloat(document.getElementById("vesselLength").value),
         beam: parseFloat(document.getElementById("vesselBeam").value),
         draft: parseFloat(document.getElementById("vesselDraft").value),
-        registration: document.getElementById("vesselReg").value.trim(),
-        ownerEmail: user ? user.email : "sarah@boater.com"
+        registration: document.getElementById("vesselReg").value.trim()
       };
 
-      AnchorDropDB.saveVessel(vessel);
-      closeVesselModal();
-      renderVessels();
+      try {
+        await AnchorDropDB.saveVessel(vessel);
+        closeVesselModal();
+        await renderVessels();
+        await renderBookings();
+      } catch (err) {
+        alert("Error saving vessel: " + err.message);
+      }
+    }
+
+    function exportVesselsToJson() {
+      try {
+        const user = Auth.getUser();
+        if (!user) {
+          alert("Please sign in to export your vessels.");
+          return;
+        }
+
+        const userVessels = cachedVessels.filter(v => Number(v.ownerId) === Number(user.id));
+        if (userVessels.length === 0) {
+          alert("You have no saved vessels to export.");
+          return;
+        }
+
+        const jsonText = JSON.stringify(userVessels, null, 2);
+        const blob = new Blob([jsonText], { type: "application/json" });
+        const downloadUrl = URL.createObjectURL(blob);
+
+        const tempLink = document.createElement("a");
+        tempLink.href = downloadUrl;
+        tempLink.download = "anchordrop-vessels.json";
+        document.body.appendChild(tempLink);
+        tempLink.click();
+        document.body.removeChild(tempLink);
+
+        URL.revokeObjectURL(downloadUrl);
+      } catch (err) {
+        alert("Could not export vessels: " + err.message);
+      }
+    }
+
+    function handleImportVesselsFile(event) {
+      const fileInput = event.target;
+      const file = fileInput.files[0];
+      if (!file) return;
+
+      if (!file.name.toLowerCase().endsWith(".json")) {
+        alert("Please select a valid .json file.");
+        fileInput.value = "";
+        return;
+      }
+
+      const user = Auth.getUser();
+      if (!user) {
+        alert("Please sign in to import vessels.");
+        fileInput.value = "";
+        return;
+      }
+
+      const reader = new FileReader();
+
+      reader.onerror = function () {
+        alert("Could not read the selected file.");
+        fileInput.value = "";
+      };
+
+      reader.onload = async function (e) {
+        try {
+          const parsedData = JSON.parse(e.target.result);
+          let vesselList = null;
+
+          if (Array.isArray(parsedData)) {
+            vesselList = parsedData;
+          } else if (parsedData && typeof parsedData === "object") {
+            vesselList = [parsedData];
+          }
+
+          if (!vesselList || vesselList.length === 0) {
+            alert("The JSON file does not contain any vessel records.");
+            return;
+          }
+
+          const allowedTypes = Array.from(document.getElementById("vesselType").options).map(opt => opt.value);
+          let importedCount = 0;
+          const errors = [];
+
+          for (let i = 0; i < vesselList.length; i++) {
+            const item = vesselList[i];
+            const rowLabel = `Record ${i + 1}`;
+
+            if (!item || typeof item !== "object" || Array.isArray(item)) {
+              errors.push(`${rowLabel}: Not a valid vessel object.`);
+              continue;
+            }
+
+            const name = typeof item.name === "string" ? item.name.trim() : "";
+            const type = typeof item.type === "string" ? item.type.trim() : "";
+            const length = Number(item.length);
+            const beam = Number(item.beam);
+            const draft = Number(item.draft);
+            const registration = typeof item.registration === "string" ? item.registration.trim() : "";
+
+            if (!name || !registration) {
+              errors.push(`${rowLabel}: Vessel name and registration are required.`);
+              continue;
+            }
+            if (!allowedTypes.includes(type)) {
+              errors.push(`${rowLabel}: Invalid vessel type "${type}".`);
+              continue;
+            }
+            if (!Number.isFinite(length) || length < 1 || !Number.isFinite(beam) || beam < 1 || !Number.isFinite(draft) || draft < 0.5) {
+              errors.push(`${rowLabel}: Length (>= 1), beam (>= 1), and draft (>= 0.5) must be valid numbers.`);
+              continue;
+            }
+
+            const newVessel = {
+              ownerId: user.id,
+              name: name,
+              type: type,
+              length: length,
+              beam: beam,
+              draft: draft,
+              registration: registration
+            };
+
+            try {
+              await AnchorDropDB.saveVessel(newVessel);
+              importedCount++;
+            } catch (saveErr) {
+              errors.push(`${rowLabel}: ${saveErr.message}`);
+            }
+          }
+
+          if (importedCount > 0) {
+            await renderVessels();
+            await renderBookings();
+          }
+
+          if (importedCount > 0 && errors.length === 0) {
+            alert(`Successfully imported ${importedCount} vessel(s)!`);
+          } else if (importedCount > 0 && errors.length > 0) {
+            alert(`Imported ${importedCount} vessel(s), but skipped ${errors.length} invalid record(s):\n\n` + errors.join("\n"));
+          } else {
+            alert("No vessels were imported:\n\n" + errors.join("\n"));
+          }
+        } catch (err) {
+          alert("Invalid JSON file: " + err.message);
+        } finally {
+          fileInput.value = "";
+        }
+      };
+
+      reader.readAsText(file);
     }
 
     // -------------------------------------------------------------------------
     // Bookings & Arrivals
     // -------------------------------------------------------------------------
-    function renderBookings() {
-      const bookings = AnchorDropDB.getBookings();
+    async function renderBookings() {
+      const user = Auth.getUser();
       const container = document.getElementById("bookingsContainer");
+      let bookings = [];
+      try {
+        bookings = await AnchorDropDB.getBookings(user ? { boaterId: user.id } : {});
+      } catch (err) {
+        container.innerHTML = `<p style="color:var(--danger); padding:16px;">Error loading bookings: ${escapeHtml(err.message)}</p>`;
+        return;
+      }
+      cachedBookings = bookings;
       if (document.getElementById("statBookingsCount")) {
         document.getElementById("statBookingsCount").innerText = bookings.length;
         document.getElementById("statConfirmedCount").innerText = bookings.filter(b => b.status === "Accepted").length;
@@ -373,35 +535,42 @@
           <div style="background:#fff; border:1px solid var(--border-color); border-radius:var(--radius); padding:20px; margin-bottom:20px; box-shadow:var(--shadow);">
             <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
               <div>
-                <h4 style="font-size:18px; color:var(--navy);">${b.berthName}</h4>
+                <h4 style="font-size:18px; color:var(--navy);">${escapeHtml(b.berthName)}</h4>
                 <div style="font-size:13px; color:var(--text-muted);">
-                  Booking ID: <strong>#${b.id}</strong> • Vessel: <strong>${b.vesselName}</strong> (${b.vesselDims})
+                  Booking ID: <strong>#${b.id}</strong> • Vessel: <strong>${escapeHtml(b.vesselName)}</strong> (${escapeHtml(b.vesselDims)})
                 </div>
               </div>
               <div>
-                <span class="badge ${badgeClass}">${b.status.toUpperCase()}</span>
+                <span class="badge ${badgeClass}">${escapeHtml(b.status.toUpperCase())}</span>
               </div>
             </div>
 
             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:12px; background:var(--cream); padding:12px; border-radius:6px; font-size:13px; margin-bottom:16px;">
-              <div>Dates: <strong>${b.startDate} to ${b.endDate}</strong></div>
+              <div>Dates: <strong>${escapeHtml(b.startDate)} to ${escapeHtml(b.endDate)}</strong></div>
               <div>Total: <strong>$${b.totalPrice}</strong></div>
-              <div>Notes: <em>${b.specialRequests}</em></div>
+              <div>Notes: <em>${escapeHtml(b.specialRequests)}</em></div>
             </div>
 
             <!-- ARRIVAL INFORMATION (Only if Accepted) -->
             ${isAccepted ? `
               <div style="border-left: 4px solid var(--success); background: #F0FDF4; padding:14px; border-radius: 4px; margin-bottom:14px;">
                 <h5 style="color:var(--success); font-size:14px; margin-bottom:4px;">Arrival & Docking Instructions</h5>
-                <p style="font-size:13px; color:#14532D; margin-bottom:8px;">${b.arrivalInstructions}</p>
+                <p style="font-size:13px; color:#14532D; margin-bottom:8px;">${escapeHtml(b.arrivalInstructions)}</p>
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                   <span style="font-size:12px; color:#166534;">Your berth is secured and prepared.</span>
-                  <button class="btn btn-secondary btn-sm" onclick="openDelayModal('${b.id}')">Report Arrival Delay</button>
+                  <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button type="button" class="btn btn-primary btn-sm" onclick="downloadBookingConfirmation('${b.id}')">Download Confirmation</button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="openDelayModal('${b.id}')">Report Arrival Delay</button>
+                    <button type="button" class="btn btn-danger btn-sm" onclick="cancelBooking('${b.id}')">Cancel Booking</button>
+                  </div>
                 </div>
               </div>
             ` : (b.status === 'Pending' ? `
-              <div style="font-size:12px; color:var(--text-muted); font-style:italic;">
-                Dock owner is reviewing your vessel specs. Arrival instructions and gate codes will unlock upon acceptance.
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <span style="font-size:12px; color:var(--text-muted); font-style:italic;">
+                  Dock owner is reviewing your vessel specs. Arrival instructions and gate codes will unlock upon acceptance.
+                </span>
+                <button type="button" class="btn btn-danger btn-sm" onclick="cancelBooking('${b.id}')">Cancel Booking</button>
               </div>
             ` : `
               <div style="font-size:12px; color:var(--danger);">
@@ -412,8 +581,8 @@
             <!-- DELAY REPORT STATUS -->
             ${b.delayReport ? `
               <div style="background:#FEF3C7; border:1px solid #FCD34D; border-radius:6px; padding:10px 14px; font-size:13px; color:#78350F; margin-top:10px;">
-                <strong>Delay Notice Transmitted:</strong> New ETA: <strong>${b.delayReport.newEta}</strong> (Reported at ${b.delayReport.reportedAt})
-                <br><em>Note: "${b.delayReport.note}"</em>
+                <strong>Delay Notice Transmitted:</strong> New ETA: <strong>${escapeHtml(b.delayReport.newEta)}</strong> (Reported at ${escapeHtml(b.delayReport.reportedAt)})
+                <br><em>Note: "${escapeHtml(b.delayReport.note)}"</em>
               </div>
             ` : ''}
           </div>
@@ -422,8 +591,8 @@
     }
 
     function openDelayModal(bookingId) {
-      document.getElementById("delayBookingId").value = bookingId;
       document.getElementById("delayForm").reset();
+      document.getElementById("delayBookingId").value = bookingId;
       document.getElementById("delayModal").classList.add("open");
     }
 
@@ -431,16 +600,98 @@
       document.getElementById("delayModal").classList.remove("open");
     }
 
-    function handleDelaySubmit(e) {
+    async function handleDelaySubmit(e) {
       e.preventDefault();
       const id = document.getElementById("delayBookingId").value;
       const eta = document.getElementById("delayEta").value;
       const reason = document.getElementById("delayReason").value;
 
-      AnchorDropDB.reportDelay(id, eta, reason);
-      closeDelayModal();
-      renderBookings();
-      alert(`Delay reported! New ETA (${eta}) has been sent to the Dock Owner.`);
+      const ok = await AnchorDropDB.reportDelay(id, eta, reason);
+      if (ok) {
+        closeDelayModal();
+        await renderBookings();
+        alert(`Delay reported! New ETA (${eta}) has been saved and sent to the Dock Owner.`);
+      }
+    }
+
+    function downloadBookingConfirmation(bookingId) {
+      try {
+        const booking = cachedBookings.find(item => String(item.id) === String(bookingId));
+        if (!booking) {
+          alert("Booking details could not be found.");
+          return;
+        }
+
+        if (booking.status !== "Accepted") {
+          alert("Confirmation download is available only for accepted bookings.");
+          return;
+        }
+
+        const bookingIdText = booking.id !== undefined && booking.id !== null ? booking.id : "N/A";
+        const dockName = booking.berthName || "Not provided";
+        const vesselName = booking.vesselName || "Not provided";
+        const startDate = booking.startDate || "Not provided";
+        const endDate = booking.endDate || "Not provided";
+        const status = booking.status || "Accepted";
+        const totalPrice = (booking.totalPrice !== undefined && booking.totalPrice !== null)
+          ? "$" + booking.totalPrice
+          : "Not provided";
+        const instructions = (booking.arrivalInstructions && booking.arrivalInstructions.trim())
+          ? booking.arrivalInstructions.trim()
+          : "No arrival instructions provided by the dock owner.";
+
+        const lines = [
+          "========================================",
+          "      ANCHORDROP BOOKING CONFIRMATION   ",
+          "========================================",
+          `Booking ID           : #${bookingIdText}`,
+          `Booking Status       : ${status}`,
+          `Dock Name            : ${dockName}`,
+          `Vessel Name          : ${vesselName}`,
+          `Arrival Date         : ${startDate}`,
+          `Departure Date       : ${endDate}`,
+          `Total Price          : ${totalPrice}`,
+          "----------------------------------------",
+          "Owner Arrival Instructions:",
+          instructions,
+          "========================================"
+        ];
+
+        const textContent = lines.join("\n");
+        const blob = new Blob([textContent], { type: "text/plain;charset=utf-8" });
+        const downloadUrl = URL.createObjectURL(blob);
+
+        const tempLink = document.createElement("a");
+        tempLink.href = downloadUrl;
+        tempLink.download = `booking-confirmation-${bookingIdText}.txt`;
+        document.body.appendChild(tempLink);
+        tempLink.click();
+        document.body.removeChild(tempLink);
+
+        URL.revokeObjectURL(downloadUrl);
+      } catch (err) {
+        alert("Could not download booking confirmation: " + err.message);
+      }
+    }
+
+    async function cancelBooking(bookingId) {
+      if (!confirm("Are you sure you want to cancel this booking?")) {
+        return;
+      }
+
+      const user = Auth.getUser();
+      if (!user) {
+        alert("Please sign in to cancel your booking.");
+        return;
+      }
+
+      try {
+        await AnchorDropDB.deleteBooking(bookingId, user.id);
+        await renderBookings();
+        alert("Booking cancelled successfully.");
+      } catch (err) {
+        alert("Could not cancel booking: " + err.message);
+      }
     }
   </script>
 </body>

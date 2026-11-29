@@ -76,6 +76,18 @@
       </div>
     </section>
 
+    <!-- Simple Harbor Weather Check (Open-Meteo API) -->
+    <section class="filter-bar" style="margin-top:-14px; margin-bottom:26px; padding:16px 24px;">
+      <form onsubmit="checkCityWeather(event)" style="grid-column: 1 / -1; display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px;">
+        <div class="filter-group" style="flex:1; min-width:220px;">
+          <label for="weatherCityInput">Check Harbor Weather by City</label>
+          <input type="text" id="weatherCityInput" placeholder="e.g. Miami, Fort Lauderdale, Key Largo">
+        </div>
+        <button type="submit" class="btn btn-secondary btn-sm" id="btnCheckWeather">Check Weather</button>
+        <div id="weatherResult" style="flex:2; min-width:240px; font-size:14px; color:var(--text-body); padding:8px 0;"></div>
+      </form>
+    </section>
+
     <!-- Results Header -->
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:18px;">
       <h3 style="font-size:18px; color:var(--navy);" id="resultsCount">Loading available docks...</h3>
@@ -89,9 +101,9 @@
   </main>
 
   <!-- Booking & Compatibility Modal -->
-  <div class="modal-overlay" id="bookingModal" role="dialog" aria-modal="true" aria-labelledby="modalDockTitle">
+  <div class="modal-overlay" id="bookingModal">
     <div class="modal-content">
-      <button class="modal-close" onclick="closeBookingModal()" aria-label="Close modal">&times;</button>
+      <button class="modal-close" onclick="closeBookingModal()">&times;</button>
       <h3 id="modalDockTitle" style="margin-bottom:4px; font-size:22px;">Reserve Dock</h3>
       <p id="modalDockLocation" style="color:var(--text-muted); font-size:14px; margin-bottom:16px;"></p>
 
@@ -115,7 +127,7 @@
         <!-- Live Compatibility Result Indicator -->
         <div id="compatibilityBox" class="compat-box" style="display:none;"></div>
 
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+        <div class="form-row-2">
           <div class="form-group">
             <label for="bookingStartDate">Arrival Date *</label>
             <input type="date" id="bookingStartDate" required>
@@ -131,7 +143,7 @@
           <textarea id="bookingNotes" rows="2" placeholder="e.g. 50A shore power cord needed, late evening arrival..."></textarea>
         </div>
 
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:20px; flex-wrap:wrap; gap:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:20px;">
           <div>
             <div style="font-size:12px; color:var(--text-muted);">Estimated Total</div>
             <div id="modalTotalEstimate" style="font-size:20px; font-weight:700; color:var(--navy);">$0</div>
@@ -155,59 +167,49 @@
   <script src="js/app.js"></script>
   <script>
     let currentSelectedDock = null;
+    let cachedVessels = [];
 
-    document.addEventListener("DOMContentLoaded", () => {
-      renderDocksList();
+    document.addEventListener("DOMContentLoaded", async () => {
+      await renderDocksList();
 
       document.getElementById("btnFilter").addEventListener("click", renderDocksList);
-      document.getElementById("btnResetFilter").addEventListener("click", () => {
+      document.getElementById("filterType").addEventListener("change", renderDocksList);
+      document.getElementById("btnResetFilter").addEventListener("click", async () => {
         document.getElementById("filterLocation").value = "";
         document.getElementById("filterType").value = "";
         document.getElementById("filterMinLength").value = "";
         document.getElementById("filterMinDepth").value = "";
         document.getElementById("filterMaxPrice").value = "";
-        renderDocksList();
+        await renderDocksList();
       });
-
-      // Instant live filtering as user types
-      ["filterLocation", "filterMinLength", "filterMinDepth", "filterMaxPrice"].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.addEventListener("input", renderDocksList);
-      });
-      document.getElementById("filterType").addEventListener("change", renderDocksList);
 
       // Recalculate price on date change
       document.getElementById("bookingStartDate").addEventListener("change", calculateEstimatedTotal);
       document.getElementById("bookingEndDate").addEventListener("change", calculateEstimatedTotal);
-
-      // Close modal on click outside content
-      const bookingModal = document.getElementById("bookingModal");
-      bookingModal.addEventListener("click", (e) => {
-        if (e.target === bookingModal) closeBookingModal();
-      });
-
-      // Auto-open modal if URL query has ?dock=...
-      const urlParams = new URLSearchParams(window.location.search);
-      const targetDockId = urlParams.get("dock");
-      if (targetDockId) {
-        openBookingModal(targetDockId);
-      }
     });
 
-    function renderDocksList() {
+    async function renderDocksList() {
       const locationVal = document.getElementById("filterLocation").value.toLowerCase().trim();
       const typeVal = document.getElementById("filterType").value;
       const minLengthVal = Number(document.getElementById("filterMinLength").value) || 0;
       const minDepthVal = Number(document.getElementById("filterMinDepth").value) || 0;
       const maxPriceVal = Number(document.getElementById("filterMaxPrice").value) || Infinity;
 
-      let docks = AnchorDropDB.getDocks();
+      const grid = document.getElementById("docksGrid");
+      let docks = [];
+      try {
+        docks = await AnchorDropDB.getDocks();
+      } catch (err) {
+        document.getElementById("resultsCount").innerText = "Unable to connect to server";
+        grid.innerHTML = `<p style="color:var(--danger);">Error loading docks: ${err.message}</p>`;
+        return;
+      }
 
       const filtered = docks.filter(d => {
         if (locationVal && !d.location.toLowerCase().includes(locationVal) && !d.waterway.toLowerCase().includes(locationVal) && !d.name.toLowerCase().includes(locationVal)) {
           return false;
         }
-        if (typeVal && d.dockType !== typeVal) {
+        if (typeVal && (!d.dockType || d.dockType.trim().toLowerCase() !== typeVal.trim().toLowerCase())) {
           return false;
         }
         if (minLengthVal > 0 && d.maxLength < minLengthVal) {
@@ -224,7 +226,6 @@
 
       document.getElementById("resultsCount").innerText = `Showing ${filtered.length} Available Berth${filtered.length === 1 ? '' : 's'}`;
 
-      const grid = document.getElementById("docksGrid");
       if (filtered.length === 0) {
         grid.innerHTML = `
           <div style="grid-column: 1/-1; text-align:center; padding:50px 20px; background:#fff; border-radius:8px; border:1px dashed var(--border-color);">
@@ -238,23 +239,26 @@
       grid.innerHTML = filtered.map(dock => `
         <div class="card">
           <div class="card-image-wrap">
-            <img src="${dock.image}" alt="${dock.name}">
-            <span class="card-badge">${dock.dockType}</span>
+            <img src="${escapeHtml(dock.image)}" alt="${escapeHtml(dock.name)}">
+            <span class="card-badge">${escapeHtml(dock.dockType)}</span>
           </div>
           <div class="card-body">
-            <h3 class="card-title">${dock.name}</h3>
+            <h3 class="card-title">${escapeHtml(dock.name)}</h3>
             <p class="card-location">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
-              ${dock.location} • <span style="color:var(--sea-blue); font-weight:600;">${dock.waterway}</span>
+              ${escapeHtml(dock.location)} • <span style="color:var(--primary); font-weight:600;">${escapeHtml(dock.waterway)}</span>
             </p>
             <div class="card-specs">
               <span>Length: <strong>${dock.maxLength} ft</strong></span>
               <span>Beam: <strong>${dock.maxBeam} ft</strong></span>
               <span>Depth: <strong>${dock.minDepth} ft</strong></span>
-              <span>Host: <strong>${dock.hostName.split(' ')[0]}</strong></span>
+              <span>Host: <strong>${escapeHtml(dock.hostName.split(' ')[0])}</strong></span>
             </div>
             <div class="card-amenities">
-              ${dock.amenities.map(a => `<span class="amenity-tag">${a}</span>`).join('')}
+              ${dock.amenities.map(a => `<span class="amenity-tag">${escapeHtml(a)}</span>`).join('')}
+            </div>
+            <div style="margin-bottom:10px;">
+              <a href="${escapeHtml(dock.image)}" target="_blank" rel="noopener noreferrer" download style="font-size:12px; color:var(--primary); font-weight:600; text-decoration:underline;">View / Download Photo</a>
             </div>
             <div class="card-footer">
               <div class="card-price">$${dock.dailyPrice} <span>/ day</span></div>
@@ -265,9 +269,22 @@
       `).join('');
     }
 
-    function openBookingModal(dockId) {
-      const dock = AnchorDropDB.getDockById(dockId);
-      if (!dock) return;
+    async function openBookingModal(dockId) {
+      let dock;
+      const currentUser = Auth.getUser();
+      try {
+        dock = await AnchorDropDB.getDockById(dockId);
+        if (!dock) return;
+
+        if (currentUser && currentUser.role === "boater") {
+          cachedVessels = await AnchorDropDB.getVessels(currentUser.id);
+        } else {
+          cachedVessels = await AnchorDropDB.getVessels();
+        }
+      } catch (err) {
+        alert("Could not load booking details: " + err.message);
+        return;
+      }
       currentSelectedDock = dock;
 
       document.getElementById("selectedDockId").value = dock.id;
@@ -280,41 +297,29 @@
         <span>Daily Rate: <strong>$${dock.dailyPrice}</strong></span>
       `;
 
-      // Set default dates: today + 2 days, with min date set to today
+      // Set default dates: today + 2 days
       const today = new Date();
-      const todayStr = today.toISOString().split('T')[0];
       const afterTwoDays = new Date();
       afterTwoDays.setDate(today.getDate() + 2);
-      const afterTwoDaysStr = afterTwoDays.toISOString().split('T')[0];
+      document.getElementById("bookingStartDate").value = today.toISOString().split('T')[0];
+      document.getElementById("bookingEndDate").value = afterTwoDays.toISOString().split('T')[0];
 
-      const startInput = document.getElementById("bookingStartDate");
-      const endInput = document.getElementById("bookingEndDate");
-      startInput.min = todayStr;
-      endInput.min = todayStr;
-      startInput.value = todayStr;
-      endInput.value = afterTwoDaysStr;
-
-      // Populate vessels
-      const vessels = AnchorDropDB.getVessels();
       const select = document.getElementById("selectVessel");
       const prompt = document.getElementById("vesselPrompt");
-      const submitBtn = document.getElementById("submitBookingBtn");
 
-      const currentUser = Auth.getUser();
       if (!currentUser || currentUser.role !== "boater") {
         prompt.innerHTML = `Browsing as guest. <a href="login.html" style="font-weight:bold; text-decoration:underline;">Sign in to save fleet</a> or select a registered demo boat below.`;
+      } else if (cachedVessels.length === 0) {
+        prompt.innerHTML = `No vessels saved yet. <a href="boater-dashboard.html" style="font-weight:bold; text-decoration:underline;">Add a vessel in your Boater Dashboard</a> first.`;
       } else {
-        prompt.innerHTML = `Logged in as ${currentUser.name} (${currentUser.email})`;
+        prompt.innerHTML = `Logged in as ${escapeHtml(currentUser.name)} (${escapeHtml(currentUser.email)})`;
       }
 
-      if (vessels.length === 0) {
-        select.innerHTML = `<option value="">-- No Registered Vessels Found --</option>`;
-        prompt.innerHTML = `<span style="color:var(--danger); font-weight:600;">No vessels saved.</span> Please <a href="boater-dashboard.html" style="font-weight:bold; text-decoration:underline;">add a vessel in the Boater Dashboard</a> before reserving.`;
-        submitBtn.disabled = true;
+      if (cachedVessels.length === 0) {
+        select.innerHTML = `<option value="">-- No vessels found --</option>`;
       } else {
-        submitBtn.disabled = false;
-        select.innerHTML = vessels.map(v => `
-          <option value="${v.id}">${v.name} (${v.type} — ${v.length}ft L x ${v.beam}ft B x ${v.draft}ft Draft)</option>
+        select.innerHTML = cachedVessels.map(v => `
+          <option value="${v.id}">${escapeHtml(v.name)} (${escapeHtml(v.type)} — ${v.length}ft L x ${v.beam}ft B x ${v.draft}ft Draft)</option>
         `).join('');
       }
 
@@ -331,8 +336,7 @@
     function runLiveCompatibilityCheck() {
       if (!currentSelectedDock) return;
       const vesselId = document.getElementById("selectVessel").value;
-      const vessels = AnchorDropDB.getVessels();
-      const vessel = vessels.find(v => v.id === vesselId);
+      const vessel = cachedVessels.find(v => String(v.id) === String(vesselId));
       const compatBox = document.getElementById("compatibilityBox");
       const submitBtn = document.getElementById("submitBookingBtn");
 
@@ -347,21 +351,24 @@
       if (result.compatible) {
         compatBox.className = "compat-box compat-success";
         compatBox.innerHTML = `
-          <strong>✓ Vessel is Dimensionally Compatible</strong>
+          <strong>Vessel is Dimensionally Compatible</strong>
           <p style="margin-top:4px; font-size:13px;">
             ${vessel.name}'s length (${vessel.length}ft), beam (${vessel.beam}ft), and draft (${vessel.draft}ft) fit safely within this berth's capacity.
           </p>
         `;
         submitBtn.disabled = false;
+        submitBtn.classList.remove("btn-danger");
+        submitBtn.classList.add("btn-primary");
       } else {
         compatBox.className = "compat-box compat-danger";
         compatBox.innerHTML = `
-          <strong>⚠ Dimensional Incompatibility Warning</strong>
+          <strong>Dimensional Incompatibility Warning</strong>
           <ul>
             ${result.errors.map(err => `<li>${err}</li>`).join('')}
           </ul>
-          <small style="display:block; margin-top:6px;">Caution: Booking an incompatible vessel may result in rejection or damage at low tide.</small>
+          <small style="display:block; margin-top:6px;">Warning: Booking an incompatible vessel may result in rejection or damage.</small>
         `;
+        // Allow request submission but visually warn
         submitBtn.disabled = false;
       }
     }
@@ -386,62 +393,123 @@
       totalDisplay.innerText = `$${total} (${days} night${days > 1 ? 's' : ''})`;
     }
 
-    function handleBookingSubmit(e) {
+    async function handleBookingSubmit(e) {
       e.preventDefault();
       const currentUser = Auth.getUser();
 
       const vesselId = document.getElementById("selectVessel").value;
-      const vessel = AnchorDropDB.getVessels().find(v => v.id === vesselId);
+      const vessel = cachedVessels.find(v => String(v.id) === String(vesselId));
+      if (!vessel) {
+        alert("Please add a vessel in your Boater Dashboard before submitting a booking.");
+        return;
+      }
+
       const startDate = document.getElementById("bookingStartDate").value;
       const endDate = document.getElementById("bookingEndDate").value;
       const notes = document.getElementById("bookingNotes").value;
-
-      if (!vessel) {
-        alert("Please register or select a vessel before submitting a booking request.");
-        return;
-      }
 
       if (new Date(endDate) <= new Date(startDate)) {
         alert("Departure date must be after arrival date.");
         return;
       }
 
-      // Check compatibility and warn user before submitting incompatible request
-      const compat = checkCompatibility(vessel, currentSelectedDock);
-      if (!compat.compatible) {
-        const proceed = confirm("Warning: Your selected vessel exceeds berth limits. Do you still wish to submit this request to the dock host?");
-        if (!proceed) return;
-      }
-
-      const days = Math.max(1, Math.ceil((new Date(endDate) - new Date(startDate)) / (1000 * 60 * 60 * 24)));
-      const totalPrice = days * currentSelectedDock.dailyPrice;
-
       const newBooking = {
         berthId: currentSelectedDock.id,
-        berthName: currentSelectedDock.name,
-        boaterEmail: currentUser ? currentUser.email : "sarah@boater.com",
-        boaterName: currentUser ? currentUser.name : "Captain Sarah",
+        boaterId: (currentUser && currentUser.role === "boater") ? currentUser.id : null,
         vesselId: vessel.id,
-        vesselName: vessel.name,
-        vesselDims: `${vessel.length}ft L x ${vessel.beam}ft B x ${vessel.draft}ft D`,
         startDate: startDate,
         endDate: endDate,
-        totalPrice: totalPrice,
-        specialRequests: notes || "None",
-        arrivalInstructions: currentSelectedDock.instructions
+        specialRequests: notes || "None"
       };
 
-      AnchorDropDB.createBooking(newBooking);
-      closeBookingModal();
+      try {
+        await AnchorDropDB.createBooking(newBooking);
+        closeBookingModal();
 
-      alert(`Success! Booking request for ${currentSelectedDock.name} has been submitted with status 'Pending'. You can view it in the Boater Dashboard or switch to the Dock Owner to accept it.`);
+        alert(`Success! Booking request for ${currentSelectedDock.name} has been saved in the database with status 'Pending'. You can view it in the Boater Dashboard or switch to the Dock Owner to accept it.`);
 
-      if (currentUser && currentUser.role === "boater") {
-        window.location.href = "boater-dashboard.html";
+        if (currentUser && currentUser.role === "boater") {
+          window.location.href = "boater-dashboard.html";
+        }
+      } catch (err) {
+        alert("Booking failed: " + err.message);
       }
     }
-  </script>
-        window.location.href = "boater-dashboard.html";
+
+    // -------------------------------------------------------------------------
+    // Simple Harbor Weather Check (Open-Meteo Geocoding + Forecast APIs)
+    // -------------------------------------------------------------------------
+    function getWeatherConditionText(code) {
+      if (code === 0) return "Clear sky";
+      if (code === 1 || code === 2 || code === 3) return "Partly cloudy / Overcast";
+      if (code === 45 || code === 48) return "Foggy";
+      if (code >= 51 && code <= 57) return "Drizzle";
+      if (code >= 61 && code <= 67) return "Rain";
+      if (code >= 71 && code <= 77) return "Snow";
+      if (code >= 80 && code <= 82) return "Rain showers";
+      if (code >= 95) return "Thunderstorm";
+      return "Weather code " + code;
+    }
+
+    async function checkCityWeather(e) {
+      if (e) e.preventDefault();
+
+      const cityInput = document.getElementById("weatherCityInput");
+      const resultBox = document.getElementById("weatherResult");
+      const cityName = cityInput.value.trim();
+
+      if (!cityName) {
+        resultBox.innerHTML = `<span style="color:var(--danger);">Please enter a city name.</span>`;
+        return;
+      }
+
+      resultBox.innerHTML = `<span style="color:var(--text-muted);">Loading weather for ${escapeHtml(cityName)}...</span>`;
+
+      try {
+        // Step 1: Convert city name into latitude & longitude using Open-Meteo Geocoding API
+        const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityName)}&count=1&language=en&format=json`;
+        const geoResponse = await fetch(geoUrl);
+        if (!geoResponse.ok) {
+          throw new Error("Could not reach the location lookup service.");
+        }
+
+        const geoData = await geoResponse.json();
+        if (!geoData.results || geoData.results.length === 0) {
+          resultBox.innerHTML = `<span style="color:var(--danger);">City not found. Please check the spelling and try again.</span>`;
+          return;
+        }
+
+        const place = geoData.results[0];
+        const lat = place.latitude;
+        const lon = place.longitude;
+
+        // Step 2: Fetch current weather using those coordinates
+        const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true`;
+        const weatherResponse = await fetch(weatherUrl);
+        if (!weatherResponse.ok) {
+          throw new Error("Could not fetch weather data from Open-Meteo.");
+        }
+
+        const weatherData = await weatherResponse.json();
+        const current = weatherData.current_weather;
+
+        if (!current) {
+          throw new Error("Current weather data is unavailable.");
+        }
+
+        const condition = getWeatherConditionText(current.weathercode);
+
+        resultBox.innerHTML = `
+          <strong>${escapeHtml(place.name)}:</strong>
+          ${escapeHtml(current.temperature)} °C •
+          Wind: ${escapeHtml(current.windspeed)} km/h •
+          Condition: ${escapeHtml(condition)}
+        `;
+      } catch (err) {
+        const message = err.name === "TypeError"
+          ? "Could not connect to the weather service. Please check your internet connection."
+          : err.message;
+        resultBox.innerHTML = `<span style="color:var(--danger);">Error: ${escapeHtml(message)}</span>`;
       }
     }
   </script>
